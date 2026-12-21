@@ -19,11 +19,22 @@ const CM = 'https://downloads.s3.cardmarket.com/productCatalog'
 const NON_ENGLISH = /\((Non-English|Japanese|Asia Region Lega)/i
 
 async function json(url) {
+  // Retries both HTTP errors and network failures (timeouts, DNS, resets): a short outage shouldn't fail the run.
   for (let attempt = 1; ; attempt++) {
-    const res = await fetch(url, { headers: { 'User-Agent': 'optcg-price-history (daily snapshot)' } })
-    if (res.ok) return res.json()
-    if (attempt === 3) throw new Error(`${url}: HTTP ${res.status}`)
-    await new Promise((r) => setTimeout(r, 5000 * attempt))
+    let error
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'optcg-price-history (daily snapshot)' },
+        signal: AbortSignal.timeout(60_000)
+      })
+      if (res.ok) return await res.json()
+      error = new Error(`${url}: HTTP ${res.status}`)
+    } catch (err) {
+      error = new Error(`${url}: ${err.cause?.code ?? err.name ?? 'network error'}`, { cause: err })
+    }
+    if (attempt === 5) throw error
+    console.warn(`${error.message}, retrying (${attempt}/4)`)
+    await new Promise((r) => setTimeout(r, 15_000 * attempt))
   }
 }
 
